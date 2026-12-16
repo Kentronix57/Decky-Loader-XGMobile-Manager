@@ -130,10 +130,12 @@ The quick installer only installs stable releases. To try a beta from the [Relea
 cd /tmp && curl -LO https://github.com/Kentronix57/Decky-Loader-XGMobile-Manager/releases/download/<version>/xgmobile-manager.zip
 sudo systemctl stop plugin_loader
 sudo rm -rf ~/homebrew/plugins/xgmobile-manager
-sudo mkdir -p ~/homebrew/plugins/xgmobile-manager
-sudo unzip -o /tmp/xgmobile-manager.zip -d ~/homebrew/plugins/xgmobile-manager
+sudo unzip -o /tmp/xgmobile-manager.zip -d ~/homebrew/plugins
 sudo systemctl start plugin_loader
 ```
+From 0.3.1 on, you can also install the downloaded zip from Decky's settings (Developer → Install Plugin from ZIP).
+
+*(Releases up to 0.3.0 have their files at the top of the zip instead of in an `xgmobile-manager` folder. For those, run `sudo mkdir -p ~/homebrew/plugins/xgmobile-manager` and unzip with `-d ~/homebrew/plugins/xgmobile-manager` instead.)*
 
 *(Note: The terminal commands in this README assume `bash`. CachyOS's default shell is `fish`: type `bash` first, then run the command.)*
 
@@ -264,7 +266,7 @@ If you wish to contribute or build the plugin from your own development environm
    ```bash
    ./build.sh
    ```
-5. Unzip it into `~/homebrew/plugins/xgmobile-manager/` on your device and restart the Decky Plugin Loader service (the beta commands under [Installation](#installation) show how).
+5. Install it on your device with Decky's Developer → Install Plugin from ZIP, or unzip it into `~/homebrew/plugins/` (the zip contains the `xgmobile-manager` folder) and restart the Decky Plugin Loader service (the beta commands under [Installation](#installation) show how).
 
 Every change should state its test tier; [TESTING.md](TESTING.md) explains the tiers and which hardware checks a change needs.
 

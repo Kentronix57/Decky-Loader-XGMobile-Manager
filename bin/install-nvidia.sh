@@ -55,59 +55,41 @@ ALL_TARGETS=("${ROOT_TARGETS[@]}" "${VAR_TARGETS[@]}")
 BIND_TARGETS=("/usr/include" "/usr/lib/gcc" "/var/tmp")
 
 # --- PRE-FLIGHT KERNEL CHECK ---
-echo "Verifying Arch repository kernel headers..."
-pacman -Sy >/dev/null 2>&1 || true
-KVER_BASE=$(echo "$KVER_FULL" | cut -d'-' -f1)
+# DKMS needs the headers built with the running kernel. Valve's repo database only lists the newest
+# headers, which can be ahead of the running kernel (SteamOS 3.9.8 runs 7.2.15.valve1nofrl-1 while
+# jupiter-3.9 lists 7.2.15.valve1nofrl2-1), but the mirror keeps older packages. So install the
+# exact headers package by URL. The sync database isn't used: the root is still read-only here, so
+# a `pacman -Sy` would fail and leave it stale.
+echo "Locating kernel headers for the running kernel..."
 
-#REPO_RAW=$(pacman -Ss "$HEADER_PKG" | grep "^jupiter-main" | head -n 1)
-#REPO_VER=$(echo "$REPO_RAW" | awk '{print $2}')
-#REPO_BASE=$(echo "$REPO_VER" | cut -d'.' -f1,2,3)
+# The package that owns the running kernel's modules directory has its exact version. This avoids
+# parsing `uname -r`, whose layout changes between kernels (6.11.11-valve12-1-neptune-611 is
+# 6.11.11.valve12-1, 7.2.15-valve1-nofrl-1-neptune-72 is 7.2.15.valve1nofrl-1). If the kernel was
+# updated without a reboot, that directory is gone and no package owns it.
+KVER_PKG_VER=$(LC_ALL=C pacman -Qo "$ROOT/usr/lib/modules/$KVER_FULL" 2>/dev/null | awk '/ is owned by /{print $NF; exit}')
+if [ -z "$KVER_PKG_VER" ]; then
+  echo "ERROR: No installed kernel package owns the running kernel ($KVER_FULL)."
+  echo "The kernel was probably updated without a reboot."
+  echo "Please reboot, then run the installer again."
+  exit 4
+fi
 
-#if [ "$KVER_BASE" != "$REPO_BASE" ]; then
-#  echo "ERROR: Kernel mismatch detected!"
-#  echo "Active Kernel: $KVER_FULL"
-#  echo "Repository Headers: $REPO_VER"
-#  echo "Valve has updated the kernel headers in their repository."
-#  echo "Please go to SteamOS Settings -> System -> Apply Updates and reboot before installing."
-#  exit 1
-#fi
+JUPITER_REPO=$(pacman-conf --repo-list 2>/dev/null | grep -m1 '^jupiter' || true)
+JUPITER_SERVER=""
+if [ -n "$JUPITER_REPO" ]; then
+  JUPITER_SERVER=$(pacman-conf --repo "$JUPITER_REPO" Server 2>/dev/null | head -n 1)
+fi
+HEADER_URL="$JUPITER_SERVER/${HEADER_PKG}-${KVER_PKG_VER}-x86_64.pkg.tar.zst"
+echo "Running kernel: $KVER_FULL (package $KVER_PKG_VER)"
 
-REPO_VER=$(pacman -Si "$HEADER_PKG" 2>/dev/null | awk '/^Version/ {print $3}')
-
-if [ -z "$REPO_VER" ]; then
-  echo "ERROR: Could not locate headers for $HEADER_PKG in any active repository."
+if [ -z "$JUPITER_SERVER" ] || ! curl -fsIL --retry 2 -o /dev/null "$HEADER_URL"; then
+  echo "ERROR: Could not find ${HEADER_PKG} ${KVER_PKG_VER} on the SteamOS package mirror."
+  echo "Repository: ${JUPITER_REPO:-none} (${JUPITER_SERVER:-no server})"
   echo "Please go to SteamOS Settings -> System -> Apply Updates and reboot before installing."
   exit 3
 fi
 
-# Compare package versions, not a version rebuilt from `uname -r`. uname's layout changes between
-# kernels: 6.11.11-valve12-1-neptune-611 is package 6.11.11.valve12-1, but 7.2.15-valve1-nofrl-1-
-# neptune-72 is package 7.2.15.valve1nofrl-1. The package that owns the running kernel's modules
-# directory has the running kernel's exact version. If the kernel was updated without a reboot,
-# that directory is gone and no package owns it. pkgrel is dropped on both sides (headers and
-# kernel are built together, so the pkgver alone identifies the build).
-REPO_EXACT="${REPO_VER%-*}"
-KVER_PKG_VER=$(LC_ALL=C pacman -Qo "$ROOT/usr/lib/modules/$KVER_FULL" 2>/dev/null | awk '/ is owned by /{print $NF; exit}')
-KVER_EXACT="${KVER_PKG_VER%-*}"
-
-if [ -z "$KVER_EXACT" ]; then
-  echo "ERROR: No installed kernel package owns the running kernel ($KVER_FULL)."
-  echo "The kernel was probably updated without a reboot."
-  echo "Please go to SteamOS Settings -> System -> Apply Updates and reboot."
-  exit 4
-fi
-if [ "$KVER_EXACT" != "$REPO_EXACT" ]; then
-  echo "ERROR: Kernel revision mismatch detected!"
-  echo "Active Kernel: $KVER_EXACT ($KVER_FULL)"
-  echo "Repository Headers: $REPO_EXACT"
-  echo "Valve has updated the kernel headers in their pacman repository."
-  echo "DKMS requires an exact byte-for-byte match to compile the NVIDIA drivers."
-  echo "Please go to SteamOS Settings -> System -> Apply Updates and reboot."
-  exit 4
-fi
-
-HEADER_PKG="${HEADER_PKG}=${REPO_VER}"
-echo "Kernel check passed: $KVER_EXACT"
+echo "Kernel check passed: headers $KVER_PKG_VER found on the mirror."
 
 echo "--- STARTING NVIDIA eGPU UPDATER/INSTALLER (Target: $NV_VERSION) ---"
 
@@ -250,10 +232,12 @@ echo "Initial space check: $(($HOME_FREE_KIB / 1024)) MiB available on /home."
 echo "Initial space check: $(($ROOT_FREE_KIB / 1024)) MiB available on /."
 
 # INSTALL SYSTEM TOOLS & HEADERS
-echo "[3/9] Signing pacman-keys and syncing system dependencies (Headers: $HEADER_PKG)..."
+echo "[3/9] Signing pacman-keys and syncing system dependencies (Headers: $HEADER_PKG $KVER_PKG_VER)..."
 pacman-key --init
 pacman-key --populate archlinux holo
-yes | pacman -Sy --needed --overwrite "/usr/src,/usr/src/*,/var/lib/dkms,/var/lib/dkms/*" "$HEADER_PKG" base-devel dkms curl pahole
+yes | pacman -Sy --needed --overwrite "/usr/src,/usr/src/*,/var/lib/dkms,/var/lib/dkms/*" base-devel dkms curl pahole
+# By URL, so pacman fetches the .sig next to it and checks it against the keyring populated above.
+yes | pacman -U --needed --overwrite "/usr/src,/usr/src/*,/var/lib/dkms,/var/lib/dkms/*" "$HEADER_URL"
 
 # ACQUIRE SOURCES
 echo "[4/9] Downloading packages..."

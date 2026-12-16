@@ -7,29 +7,47 @@ PLUGIN_DIR="$HOME/homebrew/plugins"
 
 echo "Installing XG Mobile Manager..."
 
-# 1. Stop Decky to release file locks (Request password safely)
+# 1. Download and unpack to a temporary folder first, so a failed download leaves the installed
+# plugin untouched.
+TMP_DIR=$(mktemp -d)
+trap 'rm -rf "$TMP_DIR"' EXIT
+
+echo "Downloading latest release..."
+if ! curl -L --fail -o "$TMP_DIR/$PLUGIN_NAME.zip" "$RELEASE_URL"; then
+  echo "ERROR: Download failed. Nothing was changed."
+  exit 1
+fi
+
+echo "Extracting..."
+if ! unzip -q "$TMP_DIR/$PLUGIN_NAME.zip" -d "$TMP_DIR/unpacked"; then
+  echo "ERROR: The downloaded zip couldn't be extracted. Nothing was changed."
+  exit 1
+fi
+
+# Releases from 0.3.1 on keep everything in a top-level "xgmobile-manager" folder (the layout
+# Decky's "Install Plugin from ZIP" needs). Older releases have the files at the zip's root.
+if [ -f "$TMP_DIR/unpacked/$PLUGIN_NAME/plugin.json" ]; then
+  SRC_DIR="$TMP_DIR/unpacked/$PLUGIN_NAME"
+elif [ -f "$TMP_DIR/unpacked/plugin.json" ]; then
+  SRC_DIR="$TMP_DIR/unpacked"
+else
+  echo "ERROR: No plugin.json in the downloaded zip. Nothing was changed."
+  exit 1
+fi
+
+# 2. Stop Decky to release file locks (Request password safely)
 echo "Stopping Decky Plugin Loader... (You may be prompted for your sudo password)"
 sudo systemctl stop plugin_loader < /dev/tty
 
-# 2. Navigate to plugins folder
+# 3. Use sudo to obliterate old root-owned installations, then copy the new one in (root-owned,
+# like Decky's own installs)
 sudo mkdir -p "$PLUGIN_DIR"
-cd "$PLUGIN_DIR" || exit
+sudo rm -rf "${PLUGIN_DIR:?}/$PLUGIN_NAME"
+sudo cp -r "$SRC_DIR" "$PLUGIN_DIR/$PLUGIN_NAME"
+# The temporary folder is mode 700 and the old layout copies it as the plugin folder itself.
+sudo chmod 755 "$PLUGIN_DIR/$PLUGIN_NAME"
 
-# 3. Use sudo to obliterate old root-owned installations
-sudo rm -rf "$PLUGIN_NAME"
-sudo mkdir -p "$PLUGIN_NAME"
-cd "$PLUGIN_NAME" || exit
-
-# 4. Download directly
-echo "Downloading latest release..."
-sudo curl -L -o "$PLUGIN_NAME.zip" "$RELEASE_URL"
-
-# 5. Extract using sudo and the -o flag (Force Overwrite to prevent prompt-eating)
-echo "Extracting..."
-sudo unzip -qo "$PLUGIN_NAME.zip"
-sudo rm -f "$PLUGIN_NAME.zip"
-
-# 6. Start Decky back up
+# 4. Start Decky back up
 echo "Restarting Decky Plugin Loader..."
 sudo systemctl start plugin_loader < /dev/tty
 
