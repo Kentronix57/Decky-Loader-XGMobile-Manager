@@ -80,22 +80,25 @@ if [ -z "$REPO_VER" ]; then
   exit 3
 fi
 
-# Extract the base version (e.g., 6.16.12 from 6.16.12.valve21-1)
-REPO_BASE=$(echo "$REPO_VER" | cut -d'.' -f1,2,3)
-REPO_EXACT=$(echo "$REPO_VER" | cut -d'-' -f1)
-KVER_EXACT=$(echo "$KVER_FULL" | cut -d'-' -f1,2 | tr '-' '.')
+# Compare package versions, not a version rebuilt from `uname -r`. uname's layout changes between
+# kernels: 6.11.11-valve12-1-neptune-611 is package 6.11.11.valve12-1, but 7.2.15-valve1-nofrl-1-
+# neptune-72 is package 7.2.15.valve1nofrl-1. The package that owns the running kernel's modules
+# directory has the running kernel's exact version. If the kernel was updated without a reboot,
+# that directory is gone and no package owns it. pkgrel is dropped on both sides (headers and
+# kernel are built together, so the pkgver alone identifies the build).
+REPO_EXACT="${REPO_VER%-*}"
+KVER_PKG_VER=$(LC_ALL=C pacman -Qo "$ROOT/usr/lib/modules/$KVER_FULL" 2>/dev/null | awk '/ is owned by /{print $NF; exit}')
+KVER_EXACT="${KVER_PKG_VER%-*}"
 
-#if [ "$KVER_BASE" != "$REPO_BASE" ]; then
-#  echo "ERROR: Kernel mismatch detected!"
-#  echo "Active Kernel: $KVER_FULL"
-#  echo "Repository Headers: $REPO_VER"
-#  echo "Valve has updated the kernel headers in their repository."
-#  echo "Please go to SteamOS Settings -> System -> Apply Updates and reboot before installing."
-#  exit 4
-#fi
+if [ -z "$KVER_EXACT" ]; then
+  echo "ERROR: No installed kernel package owns the running kernel ($KVER_FULL)."
+  echo "The kernel was probably updated without a reboot."
+  echo "Please go to SteamOS Settings -> System -> Apply Updates and reboot."
+  exit 4
+fi
 if [ "$KVER_EXACT" != "$REPO_EXACT" ]; then
   echo "ERROR: Kernel revision mismatch detected!"
-  echo "Active Kernel: $KVER_EXACT"
+  echo "Active Kernel: $KVER_EXACT ($KVER_FULL)"
   echo "Repository Headers: $REPO_EXACT"
   echo "Valve has updated the kernel headers in their pacman repository."
   echo "DKMS requires an exact byte-for-byte match to compile the NVIDIA drivers."
@@ -104,7 +107,6 @@ if [ "$KVER_EXACT" != "$REPO_EXACT" ]; then
 fi
 
 HEADER_PKG="${HEADER_PKG}=${REPO_VER}"
-#echo "Kernel check passed: $KVER_BASE"
 echo "Kernel check passed: $KVER_EXACT"
 
 echo "--- STARTING NVIDIA eGPU UPDATER/INSTALLER (Target: $NV_VERSION) ---"

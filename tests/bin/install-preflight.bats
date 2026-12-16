@@ -16,7 +16,17 @@ setup() {
 }
 
 teardown() {
-  refute_called "steamos-readonly"
+  # Tests that expect the pre-flight to pass create expect_unlock; the fatal shim still stops them.
+  [ -e "$SHIM_STATE/expect_unlock" ] || refute_called "steamos-readonly"
+}
+
+# steamos_kernel <uname -r> <package version>: the running kernel, owned by linux-neptune-<NN> at
+# that version.
+steamos_kernel() {
+  local short
+  short=$(echo "$1" | cut -d'.' -f1,2 | tr -d '.')
+  echo "$1" > "$SHIM_STATE/uname"
+  pacman_owner "$1" "linux-neptune-$short" "$2"
 }
 
 @test "install: driver already loadable, exit 10" {
@@ -43,11 +53,43 @@ teardown() {
 }
 
 @test "install: header version doesn't match the kernel, exit 4" {
+  steamos_kernel 6.11.11-valve12-1-neptune-611-gb3afa9aa9ae7 6.11.11.valve12-1
   echo "6.11.11.valve13-1" > "$SHIM_STATE/pacman_version"
   run_script install-nvidia.sh "$LOG_DIR" "$DATA_DIR"
   assert_failure 4
-  assert_output --partial "Active Kernel: 6.11.11.valve12"
+  assert_output --partial "Active Kernel: 6.11.11.valve12 (6.11.11-valve12-1-neptune-611-gb3afa9aa9ae7)"
   assert_output --partial "Repository Headers: 6.11.11.valve13"
+}
+
+@test "install: kernel updated without a reboot (no package owns the running kernel), exit 4" {
+  echo "6.11.11.valve12-1" > "$SHIM_STATE/pacman_version"
+  run_script install-nvidia.sh "$LOG_DIR" "$DATA_DIR"
+  assert_failure 4
+  assert_output --partial "No installed kernel package owns the running kernel (6.11.11-valve12-1-neptune-611-gb3afa9aa9ae7)"
+  assert_called "pacman -Qo $ROOT/usr/lib/modules/6.11.11-valve12-1-neptune-611-gb3afa9aa9ae7"
+}
+
+@test "install: kernel check passes on the old uname layout (6.11.11-valve12-1)" {
+  touch "$SHIM_STATE/expect_unlock"
+  steamos_kernel 6.11.11-valve12-1-neptune-611-gb3afa9aa9ae7 6.11.11.valve12-1
+  echo "6.11.11.valve12-1" > "$SHIM_STATE/pacman_version"
+  run_script install-nvidia.sh "$LOG_DIR" "$DATA_DIR"
+  assert_output --partial "Kernel check passed: 6.11.11.valve12"
+  refute_output --partial "ERROR"
+  assert_called "steamos-readonly disable"
+}
+
+# SteamOS 3.9.8 (BUILD_ID 20261208.2): uname has an extra "-nofrl" field that the package version
+# folds into "valve1nofrl". The old uname parsing read 7.2.15.valve1 and refused to install.
+@test "install: kernel check passes on SteamOS 3.9.8's uname (7.2.15-valve1-nofrl-1)" {
+  touch "$SHIM_STATE/expect_unlock"
+  steamos_kernel 7.2.15-valve1-nofrl-1-neptune-72-g904927b2f2ed 7.2.15.valve1nofrl-1
+  echo "7.2.15.valve1nofrl-1" > "$SHIM_STATE/pacman_version"
+  run_script install-nvidia.sh "$LOG_DIR" "$DATA_DIR"
+  assert_called "pacman -Si linux-neptune-72-headers"
+  assert_output --partial "Kernel check passed: 7.2.15.valve1nofrl"
+  refute_output --partial "ERROR"
+  assert_called "steamos-readonly disable"
 }
 
 @test "uninstall: bazzite, exit 1" {
