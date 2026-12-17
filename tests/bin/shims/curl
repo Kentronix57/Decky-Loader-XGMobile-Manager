@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# Test shim: records the call; never touches the network. Fails (exit 22, like --fail on a 404)
+# for any URL listed in $SHIM_STATE/curl_missing, succeeds otherwise.
+printf '%s\n' "$(basename "$0") $*" >> "$SHIM_LOG"
+url="${*: -1}"
+if [ -f "$SHIM_STATE/curl_missing" ] && grep -Fxq -- "$url" "$SHIM_STATE/curl_missing"; then
+  exit 22
+fi
+exit 0

@@ -54,8 +54,8 @@ jobs:
           unzip -l xgmobile-manager.zip
           missing=0
           for f in plugin.json package.json main.py dist/index.js $(git ls-files bin/ assets/services/); do
-            if ! unzip -l xgmobile-manager.zip "$f" >/dev/null 2>&1; then
-              echo "::error::$f is missing from xgmobile-manager.zip"
+            if ! unzip -l xgmobile-manager.zip "xgmobile-manager/$f" >/dev/null 2>&1; then
+              echo "::error::xgmobile-manager/$f is missing from xgmobile-manager.zip"
               missing=1
             fi
           done

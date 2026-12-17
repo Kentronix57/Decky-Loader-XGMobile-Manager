@@ -238,6 +238,12 @@ pacman_local() {
   if [ "$2" = "none" ]; then rm -f "$SHIM_STATE/pacman_local/$1"; else echo "$2" > "$SHIM_STATE/pacman_local/$1"; fi
 }
 
+# pacman_owner <kver> <pkg> <version>: `pacman -Qo /usr/lib/modules/<kver>` reports that package.
+pacman_owner() {
+  mkdir -p "$SHIM_STATE/pacman_owner"
+  echo "$2 $3" > "$SHIM_STATE/pacman_owner/$1"
+}
+
 # Exit code of `pacman -S` (default 0).
 pacman_install_rc() { echo "$1" > "$SHIM_STATE/pacman_install_rc"; }
 

@@ -19,32 +19,33 @@ else
 fi
 pnpm run build
 
-# 3. Create a temporary staging directory
+# 3. Create a temporary staging directory. Everything goes in one top-level folder, named like the
+# installed plugin folder: Decky's "Install Plugin from ZIP" only accepts a zip whose plugin.json is
+# exactly one folder deep (<folder>/plugin.json), and extracts it into ~/homebrew/plugins as is.
+# bin/install.sh accepts this layout and the old one (files at the zip's root, up to 0.3.0).
 echo "Staging files for release..."
-mkdir -p deploy_staging
-mkdir -p deploy_staging/dist
-mkdir -p deploy_staging/bin
-mkdir -p deploy_staging/assets/services
+STAGE=deploy_staging/xgmobile-manager
+mkdir -p "$STAGE/dist" "$STAGE/bin" "$STAGE/assets/services"
 
 # 4. Copy the essential files
 # We exclude things like node_modules, .git, and src to keep the zip small
-cp -r dist deploy_staging/
-cp -r bin deploy_staging/
-cp -r assets/services/ deploy_staging/assets/
-cp decky.pyi deploy_staging/
-cp main.py deploy_staging/
-cp plugin.json deploy_staging/
-cp package.json deploy_staging/
+cp -r dist "$STAGE/"
+cp -r bin "$STAGE/"
+cp -r assets/services/ "$STAGE/assets/"
+cp decky.pyi "$STAGE/"
+cp main.py "$STAGE/"
+cp plugin.json "$STAGE/"
+cp package.json "$STAGE/"
 
 # 5. FIX PERMISSIONS
 # This is the most important part for the Ally!
 echo "Setting executable permissions for scripts..."
-chmod +x deploy_staging/bin/*
+chmod +x "$STAGE"/bin/*
 
 # 6. Create the Zip
 echo "Packaging into xgmobile-manager.zip..."
 cd deploy_staging
-zip -r ../xgmobile-manager.zip .
+zip -r ../xgmobile-manager.zip xgmobile-manager
 cd ..
 
 # 7. Cleanup staging

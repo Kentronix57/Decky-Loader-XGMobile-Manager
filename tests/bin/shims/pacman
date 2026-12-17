@@ -5,6 +5,8 @@
 #                     version in $SHIM_STATE/pacman_version; with neither, "not found" and exit 1.
 #                     Field labels are translated like real pacman when the effective locale
 #                     (LC_ALL, LC_MESSAGES, LANG) is Spanish.
+#   pacman -Qo <path> prints "<path>/ is owned by <pkg> <version>" from
+#                     $SHIM_STATE/pacman_owner/<basename of path> ("<pkg> <version>"), else exit 1.
 #   pacman -Q <pkg>   prints "<pkg> <version>" from $SHIM_STATE/pacman_local/<pkg>, else exit 1.
 #   pacman -S ...     exits with $SHIM_STATE/pacman_install_rc (default 0).
 # Everything else just succeeds.
@@ -32,6 +34,14 @@ case "$1" in
       [ -n "$version" ] || { echo "error: package '$2' was not found" >&2; exit 1; }
       record jupiter-main "$2" "$version"
     fi
+    ;;
+  -Qo)
+    owner=$(cat "$SHIM_STATE/pacman_owner/$(basename "$2")" 2>/dev/null)
+    if [ -z "$owner" ]; then
+      echo "error: No package owns $2" >&2
+      exit 1
+    fi
+    echo "$2/ is owned by $owner"
     ;;
   -Q)
     version=$(cat "$SHIM_STATE/pacman_local/$2" 2>/dev/null)
